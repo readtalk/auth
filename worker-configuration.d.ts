@@ -7,8 +7,7 @@ declare namespace Cloudflare {
 	}
 	interface Env {
 		USER_KV: KVNamespace;
-		USER_DB: D1Database;
-		USER_AI: D1Database;
+		USER_DB: D1Database;		
 	}
 }
 interface Env extends Cloudflare.Env {}
