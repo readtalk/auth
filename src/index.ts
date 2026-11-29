@@ -7,7 +7,7 @@ import { object, string } from "valibot";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { ArtificialIntelligenceHandler } from "./auth/ai";
-import { getSession, createSession } from "./auth/session";
+import { getSession, createSession } from "./auth/conversation";
 
 const subjects = createSubjects({
   user: object({
