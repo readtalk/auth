@@ -14,11 +14,6 @@
       "binding": "USER_DB",
       "database_name": "database",
       "database_id": "30b7f136-c4d1-4ede-a1b1-a258a152401b"
-    },
-    {
-      "binding": "USER_AI",
-      "database_name": "session",
-      "database_id": "4b7f2106-8f1b-4c09-b40b-30e4b6c569a8"
     }
   ],
   "ai": {
