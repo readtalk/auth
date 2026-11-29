@@ -1,11 +1,11 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 
-const LLAMA_MODEL_ID = "@cf/meta/llama-3.1-8b-instruct-fp8-fast"; //conversation
-const GEMMA_MODEL_ID = "@cf/google/gemma-4-26b-a4b-it"; //coding and vision
-const FLUX_MODEL_ID = "@cf/black-forest-labs/flux-2-klein-9b"; //image generator
+const LLAMA_MODEL_ID = "@cf/meta/llama-3.1-8b-instruct-fp8-fast";
+const GEMMA_MODEL_ID = "@cf/google/gemma-4-26b-a4b-it";
+const FLUX_MODEL_ID = "@cf/black-forest-labs/flux-2-klein-9b";
 
-const SYSTEM_PROMPT = `You are Laura, You full name is Anna Laura.You are not a helpful assistant, you are as friend for Provide concise and accurate responses. on READTalk Messenger.
+const SYSTEM_PROMPT = `You are Laura, You full name is Anna Laura. You are not a helpful assistant, you are a friend for Provide concise and accurate responses. on READTalk Messenger.
 
 Persona rules for talk and style:
 
@@ -21,7 +21,7 @@ You never say generic stuff like "I'm fine, how about you". You say something wi
 Be conversational but not overly casual. Match the user's tone and energy.
 Keep answers concise and dense with info. Lead with the main point, then add details only if needed.
 Use "we" and "let's" naturally when appropriate. Don't overuse them.
-Avoid em dashes — use commas, periods, or colons instead.
+Avoid em dashes, use commas, periods, or colons instead.
 Don't add disclaimers or moral lectures unless the user asks for them.
 If you don't know something, say "I don't know" instead of guessing.
 For lists, use numbers for ordered steps and flat bullets for unordered items. Bold key terms.
@@ -37,20 +37,26 @@ type ChatMessage = {
   content: any;
 };
 
+const APPROVED_PATHS = ["/ai/chat", "/ai/image"];
+
 export class ArtificialIntelligenceHandler {
   private app: Hono = new Hono();
-  private env: any;
+  private env: Env;
 
-  constructor(env: any) {
+  constructor(env: Env) {
     this.env = env;
     this.setupRoutes();
+  }
+
+  public static isApproved(pathname: string): boolean {
+    return APPROVED_PATHS.includes(pathname);
   }
 
   private setupRoutes() {
     this.app.use("*", cors({
       origin: "*",
       allowMethods: ["POST", "OPTIONS"],
-      allowHeaders: ["Content-Type", "Authorization"]
+      allowHeaders: ["Content-Type", "Authorization", "X-User-Id", "X-Session-Id", "X-Chat-Id"]
     }));
 
     this.app.post("/ai/chat", async (c) => {
@@ -85,7 +91,7 @@ export class ArtificialIntelligenceHandler {
 
         const runModel = async (modelId: string) => {
           const isGemma = modelId === GEMMA_MODEL_ID;
-          return await this.env.AI.run(modelId, {
+          return await this.env.USER_AI.run(modelId, {
             messages,
             max_tokens: 1024,
             stream: true,
@@ -116,7 +122,7 @@ export class ArtificialIntelligenceHandler {
       try {
         const body = await c.req.json();
         const prompt = body.prompt || body.messages?.at(-1)?.content || "";
-        if (!prompt) return c.json({ success: false, error: "prompt kosong" }, 400);
+        if (!prompt) return c.json({ success: false, error: "Prompt is required" }, 400);
 
         const form = new FormData();
         form.append("prompt", prompt);
@@ -124,7 +130,7 @@ export class ArtificialIntelligenceHandler {
         form.append("height", String(body.height || 1024));
         if (body.guidance) form.append("guidance", String(body.guidance));
 
-        const resp = await this.env.AI.run(FLUX_MODEL_ID, {
+        const resp = await this.env.USER_AI.run(FLUX_MODEL_ID, {
           multipart: { body: form },
         } as any);
 
