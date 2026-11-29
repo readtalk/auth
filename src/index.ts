@@ -1,4 +1,3 @@
-//
 import { issuer } from "@openauthjs/openauth";
 import { CloudflareStorage } from "@openauthjs/openauth/storage/cloudflare";
 import { PasswordProvider } from "@openauthjs/openauth/provider/password";
@@ -8,6 +7,7 @@ import { object, string } from "valibot";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { ArtificialIntelligenceHandler } from "./auth/ai";
+import { getSession, createSession } from "./auth/session";
 
 const subjects = createSubjects({
   user: object({
@@ -16,46 +16,45 @@ const subjects = createSubjects({
   }),
 });
 
-const app = new Hono();
-app.use('*', cors({
-  origin: '*',
-  allowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-  allowHeaders: ['Content-Type', 'Authorization', 'X-User-Id', 'X-Session-Id', 'X-Chat-Id'],
+const app = new Hono<{ Bindings: Env }>();
+
+app.use("*", cors({
+  origin: "*",
+  allowMethods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+  allowHeaders: ["Content-Type", "Authorization", "X-User-Id", "X-Session-Id", "X-Chat-Id"],
 }));
 
-app.get('/settings', async (c) => {
-  const authHeader = c.req.header("Authorization");
-  if (!authHeader || !authHeader.startsWith("Bearer ")) {
-    return c.json({ success: false, error: "Unauthorized" }, 401);
+async function getUserId(c: any): Promise<string | null> {
+  const sessionId = c.req.header("X-Session-Id");
+  if (sessionId) {
+    const session = await getSession(c.env, sessionId);
+    if (session) return session.user_id;
   }
+  const authHeader = c.req.header("Authorization");
+  if (!authHeader || !authHeader.startsWith("Bearer ")) return null;
   const token = authHeader.replace("Bearer ", "");
   try {
-    const payloadBase64 = token.split(".")[1];
-    const payload = JSON.parse(atob(payloadBase64));
-    const userId = payload.properties?.id || payload.sub;
-    if (!userId) return c.json({ success: false, error: "Invalid token" }, 401);
-    const user = await c.env.USER_DB.prepare(
-      `SELECT * FROM user WHERE id = ?`
-    ).bind(userId).first();
-    if (!user) return c.json({ success: false, error: "User not found" }, 404);
-    return c.json({ success: true, user });
-  } catch (error) {
-    console.error("Settings fetch error:", error);
-    return c.json({ success: false, error: "Failed to fetch settings" }, 500);
+    const payload = JSON.parse(atob(token.split(".")[1]));
+    return payload.properties?.id || payload.sub || null;
+  } catch {
+    return null;
   }
+}
+
+app.get("/settings", async (c) => {
+  const userId = await getUserId(c);
+  if (!userId) return c.json({ success: false, error: "Unauthorized" }, 401);
+  const user = await c.env.USER_DB.prepare(
+    `SELECT * FROM user WHERE id = ?`
+  ).bind(userId).first();
+  if (!user) return c.json({ success: false, error: "User not found" }, 404);
+  return c.json({ success: true, user });
 });
 
-app.post('/settings', async (c) => {
-  const authHeader = c.req.header("Authorization");
-  if (!authHeader || !authHeader.startsWith("Bearer ")) {
-    return c.json({ success: false, error: "Unauthorized" }, 401);
-  }
-  const token = authHeader.replace("Bearer ", "");
+app.post("/settings", async (c) => {
+  const userId = await getUserId(c);
+  if (!userId) return c.json({ success: false, error: "Unauthorized" }, 401);
   try {
-    const payloadBase64 = token.split(".")[1];
-    const payload = JSON.parse(atob(payloadBase64));
-    const userId = payload.properties?.id || payload.sub;
-    if (!userId) return c.json({ success: false, error: "Invalid token" }, 401);
     const { username, yourname, date_of_birth, avatar, header, headline, about, socials, location } = await c.req.json();
     if (!username || !yourname || !date_of_birth) {
       return c.json({ success: false, error: "Username, yourname, and date_of_birth are required" }, 400);
@@ -66,7 +65,7 @@ app.post('/settings', async (c) => {
     }
     const currentUser = await c.env.USER_DB.prepare(
       `SELECT username FROM user WHERE id = ?`
-    ).bind(userId).first();
+    ).bind(userId).first<{ username: string | null }>();
     const isUsernameChanged = currentUser && currentUser.username !== username;
     await c.env.USER_DB.prepare(
       `UPDATE user SET username = ?, yourname = ?, date_of_birth = ?, avatar = ?, header = ?, headline = ?, about = ?, socials = ?, location = ?, username_updated_at = CASE WHEN ? = 1 THEN unixepoch() ELSE username_updated_at END WHERE id = ?`
@@ -83,7 +82,7 @@ app.post('/settings', async (c) => {
   }
 });
 
-app.all('/ai/*', async (c) => {
+app.all("/ai/*", async (c) => {
   const aiHandler = new ArtificialIntelligenceHandler(c.env);
   return aiHandler.getApp().fetch(c.req.raw);
 });
@@ -91,17 +90,17 @@ app.all('/ai/*', async (c) => {
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext) {
     const url = new URL(request.url);
-    if (request.method === 'OPTIONS') {
+    if (request.method === "OPTIONS") {
       return new Response(null, {
         status: 204,
         headers: {
-          'Access-Control-Allow-Origin': '*',
-          'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
-          'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-User-Id, X-Session-Id, X-Chat-Id',
-        }
+          "Access-Control-Allow-Origin": "*",
+          "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
+          "Access-Control-Allow-Headers": "Content-Type, Authorization, X-User-Id, X-Session-Id, X-Chat-Id",
+        },
       });
     }
-    if (url.pathname === '/settings' || url.pathname.startsWith('/ai')) {
+    if (url.pathname === "/settings" || url.pathname.startsWith("/ai")) {
       return app.fetch(request, env, ctx);
     }
     if (url.pathname === "/") {
@@ -139,8 +138,10 @@ export default {
         },
       },
       success: async (ctx, value) => {
+        const userId = await getOrCreateUser(env, value.email);
+        await createSession(env, userId);
         return ctx.subject("user", {
-          id: await getOrCreateUser(env, value.email),
+          id: userId,
           email: value.email,
         });
       },
