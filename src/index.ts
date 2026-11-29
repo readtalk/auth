@@ -22,7 +22,6 @@ app.use('*', cors({
   allowHeaders: ['Content-Type', 'Authorization', 'X-User-Id', 'X-Session-Id', 'X-Chat-Id'],
 }));
 
-
 app.get('/settings', async (c) => {
   const authHeader = c.req.header("Authorization");
   if (!authHeader || !authHeader.startsWith("Bearer ")) {
@@ -46,7 +45,6 @@ app.get('/settings', async (c) => {
     return c.json({ success: false, error: "Failed to fetch settings" }, 500);
   }
 });
-
 
 app.post('/settings', async (c) => {
   const authHeader = c.req.header("Authorization");
@@ -107,20 +105,18 @@ export default {
       });
     }
 
-    
     if (url.pathname === '/settings') {
       return app.fetch(request, env, ctx);
     }
 
-    
     if (url.pathname.startsWith('/ai/')) {
       const userId = request.headers.get('X-User-Id');
       const chatId = request.headers.get('X-Chat-Id');
       if (!userId || !chatId) {
-        return Response.json({ success: false, error: 'Biodata gak lengkap' }, { status: 401 });
+        return Response.json({ success: false, error: 'Missing X-User-Id or X-Chat-Id' }, { status: 401 });
       }
       if (!ArtificialIntelligenceHandler.isApproved(url.pathname)) {
-        return Response.json({ success: false, error: 'Endpoint AI gak di-approve' }, { status: 404 });
+        return Response.json({ success: false, error: 'AI endpoint not approved' }, { status: 404 });
       }
       const handler = new ArtificialIntelligenceHandler(env);
       return handler.getApp().fetch(request, env, ctx);
