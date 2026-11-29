@@ -8,6 +8,13 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { ArtificialIntelligenceHandler } from "./auth/ai";
 
+type Env = {
+  USER_KV: KVNamespace;
+  USER_DB: D1Database;
+  USER_AI: D1Database;
+  AI: Ai;
+};
+
 const subjects = createSubjects({
   user: object({
     id: string(),
@@ -15,7 +22,7 @@ const subjects = createSubjects({
   }),
 });
 
-const app = new Hono();
+const app = new Hono<{ Bindings: Env }>();
 app.use('*', cors({
   origin: '*',
   allowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
@@ -33,11 +40,9 @@ app.get('/settings', async (c) => {
     const payload = JSON.parse(atob(payloadBase64));
     const userId = payload.properties?.id || payload.sub;
     if (!userId) return c.json({ success: false, error: "Invalid token" }, 401);
-
     const user = await c.env.USER_DB.prepare(
       `SELECT * FROM user WHERE id = ?`
     ).bind(userId).first();
-
     if (!user) return c.json({ success: false, error: "User not found" }, 404);
     return c.json({ success: true, user });
   } catch (error) {
@@ -57,9 +62,7 @@ app.post('/settings', async (c) => {
     const payload = JSON.parse(atob(payloadBase64));
     const userId = payload.properties?.id || payload.sub;
     if (!userId) return c.json({ success: false, error: "Invalid token" }, 401);
-
     const { username, yourname, date_of_birth, avatar, header, headline, about, socials, location } = await c.req.json();
-
     if (!username || !yourname || !date_of_birth) {
       return c.json({ success: false, error: "Username, yourname, and date_of_birth are required" }, 400);
     }
@@ -67,13 +70,10 @@ app.post('/settings', async (c) => {
     if (!usernameRegex.test(username)) {
       return c.json({ success: false, error: "Username must be 1-14 characters, only A-Z, 0-9, and underscore" }, 400);
     }
-
     const currentUser = await c.env.USER_DB.prepare(
       `SELECT username FROM user WHERE id = ?`
-    ).bind(userId).first();
-
+    ).bind(userId).first<{ username: string }>();
     const isUsernameChanged = currentUser && currentUser.username !== username;
-
     await c.env.USER_DB.prepare(
       `UPDATE user SET username = ?, yourname = ?, date_of_birth = ?, avatar = ?, header = ?, headline = ?, about = ?, socials = ?, location = ?, username_updated_at = CASE WHEN ? = 1 THEN unixepoch() ELSE username_updated_at END WHERE id = ?`
     ).bind(
@@ -82,7 +82,6 @@ app.post('/settings', async (c) => {
       isUsernameChanged ? 1 : 0,
       userId
     ).run();
-
     return c.json({ success: true });
   } catch (error) {
     console.error("Settings update error:", error);
@@ -93,7 +92,6 @@ app.post('/settings', async (c) => {
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext) {
     const url = new URL(request.url);
-
     if (request.method === 'OPTIONS') {
       return new Response(null, {
         status: 204,
@@ -104,11 +102,9 @@ export default {
         }
       });
     }
-
     if (url.pathname === '/settings') {
       return app.fetch(request, env, ctx);
     }
-
     if (url.pathname.startsWith('/ai/')) {
       const userId = request.headers.get('X-User-Id');
       const chatId = request.headers.get('X-Chat-Id');
@@ -121,7 +117,6 @@ export default {
       const handler = new ArtificialIntelligenceHandler(env);
       return handler.getApp().fetch(request, env, ctx);
     }
-
     if (url.pathname === "/") {
       url.searchParams.set("redirect_uri", url.origin + "/callback");
       url.searchParams.set("client_id", "your-client-id");
@@ -134,7 +129,6 @@ export default {
         params: Object.fromEntries(url.searchParams.entries()),
       });
     }
-
     return issuer({
       storage: CloudflareStorage({ namespace: env.USER_KV }),
       subjects,
