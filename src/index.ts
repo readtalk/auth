@@ -8,13 +8,6 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { ArtificialIntelligenceHandler } from "./auth/ai";
 
-type Env = {
-  USER_KV: KVNamespace;
-  USER_DB: D1Database;
-  USER_AI: D1Database;
-  AI: Ai;
-};
-
 const subjects = createSubjects({
   user: object({
     id: string(),
@@ -22,7 +15,7 @@ const subjects = createSubjects({
   }),
 });
 
-const app = new Hono<{ Bindings: Env }>();
+const app = new Hono();
 app.use('*', cors({
   origin: '*',
   allowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
@@ -72,7 +65,7 @@ app.post('/settings', async (c) => {
     }
     const currentUser = await c.env.USER_DB.prepare(
       `SELECT username FROM user WHERE id = ?`
-    ).bind(userId).first<{ username: string }>();
+    ).bind(userId).first();
     const isUsernameChanged = currentUser && currentUser.username !== username;
     await c.env.USER_DB.prepare(
       `UPDATE user SET username = ?, yourname = ?, date_of_birth = ?, avatar = ?, header = ?, headline = ?, about = ?, socials = ?, location = ?, username_updated_at = CASE WHEN ? = 1 THEN unixepoch() ELSE username_updated_at END WHERE id = ?`
@@ -89,6 +82,11 @@ app.post('/settings', async (c) => {
   }
 });
 
+app.all('/ai/*', async (c) => {
+  const aiHandler = new ArtificialIntelligenceHandler(c.env);
+  return aiHandler.getApp().fetch(c.req.raw);
+});
+
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext) {
     const url = new URL(request.url);
@@ -102,20 +100,8 @@ export default {
         }
       });
     }
-    if (url.pathname === '/settings') {
+    if (url.pathname === '/settings' || url.pathname.startsWith('/ai')) {
       return app.fetch(request, env, ctx);
-    }
-    if (url.pathname.startsWith('/ai/')) {
-      const userId = request.headers.get('X-User-Id');
-      const chatId = request.headers.get('X-Chat-Id');
-      if (!userId || !chatId) {
-        return Response.json({ success: false, error: 'Missing X-User-Id or X-Chat-Id' }, { status: 401 });
-      }
-      if (!ArtificialIntelligenceHandler.isApproved(url.pathname)) {
-        return Response.json({ success: false, error: 'AI endpoint not approved' }, { status: 404 });
-      }
-      const handler = new ArtificialIntelligenceHandler(env);
-      return handler.getApp().fetch(request, env, ctx);
     }
     if (url.pathname === "/") {
       url.searchParams.set("redirect_uri", url.origin + "/callback");
