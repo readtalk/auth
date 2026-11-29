@@ -6,6 +6,7 @@ import { createSubjects } from "@openauthjs/openauth/subject";
 import { object, string } from "valibot";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
+import { ArtificialIntelligenceHandler } from "./auth/ai";
 
 const subjects = createSubjects({
   user: object({
@@ -21,7 +22,7 @@ app.use('*', cors({
   allowHeaders: ['Content-Type', 'Authorization', 'X-User-Id', 'X-Session-Id', 'X-Chat-Id'],
 }));
 
-// --- persis kayak global: GET /settings ---
+
 app.get('/settings', async (c) => {
   const authHeader = c.req.header("Authorization");
   if (!authHeader || !authHeader.startsWith("Bearer ")) {
@@ -46,7 +47,7 @@ app.get('/settings', async (c) => {
   }
 });
 
-// --- persis kayak global: POST /settings ---
+
 app.post('/settings', async (c) => {
   const authHeader = c.req.header("Authorization");
   if (!authHeader || !authHeader.startsWith("Bearer ")) {
@@ -106,9 +107,23 @@ export default {
       });
     }
 
-    // --- persis kayak global: /settings dilempar ke Hono ---
+    
     if (url.pathname === '/settings') {
       return app.fetch(request, env, ctx);
+    }
+
+    
+    if (url.pathname.startsWith('/ai/')) {
+      const userId = request.headers.get('X-User-Id');
+      const chatId = request.headers.get('X-Chat-Id');
+      if (!userId || !chatId) {
+        return Response.json({ success: false, error: 'Biodata gak lengkap' }, { status: 401 });
+      }
+      if (!ArtificialIntelligenceHandler.isApproved(url.pathname)) {
+        return Response.json({ success: false, error: 'Endpoint AI gak di-approve' }, { status: 404 });
+      }
+      const handler = new ArtificialIntelligenceHandler(env);
+      return handler.getApp().fetch(request, env, ctx);
     }
 
     if (url.pathname === "/") {
