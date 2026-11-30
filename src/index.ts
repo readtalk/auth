@@ -81,6 +81,7 @@ app.post("/settings", async (c) => {
   }
 });
 
+// SAMA PERSIS KAYAK index.global - SSE, lempar raw, jangan di-parse
 app.all("/ai/*", async (c) => {
   const aiHandler = new ArtificialIntelligenceHandler(c.env);
   return aiHandler.getApp().fetch(c.req.raw);
@@ -99,6 +100,7 @@ export default {
         },
       });
     }
+    // Route AI + Settings ke app SEBELUM issuer, sama kayak global
     if (url.pathname === "/settings" || url.pathname.startsWith("/ai")) {
       return app.fetch(request, env, ctx);
     }
@@ -154,4 +156,25 @@ async function getOrCreateUser(env: Env, email: string): Promise<string> {
   ).bind(email).first<{ id: string }>();
   if (!result) throw new Error(`Unable to process user: ${email}`);
   return result.id;
+}
+
+// INI YANG KEMARIN ILANG, BIANG server_error
+async function createSession(env: Env, userId: string): Promise<string> {
+  const sessionId = crypto.randomUUID();
+  await env.USER_KV.put(
+    `session:${sessionId}`,
+    JSON.stringify({ user_id: userId, created_at: Date.now() }),
+    { expirationTtl: 60 * 60 * 24 * 30 }
+  );
+  return sessionId;
+}
+
+async function getSession(env: Env, sessionId: string) {
+  const raw = await env.USER_KV.get(`session:${sessionId}`);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as { user_id: string; created_at: number };
+  } catch {
+    return null;
+  }
 }
